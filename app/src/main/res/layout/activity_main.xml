@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="24dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Demo đăng ký học phần" android:textSize="24sp" android:textStyle="bold"
+            android:paddingBottom="20dp" />
+        <Button android:id="@+id/demoValid" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="1. Demo SV đăng ký hợp lệ" />
+        <Button android:id="@+id/demoConflict" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="2. Demo SV đăng ký trùng lịch/đầy lớp" />
+        <Button android:id="@+id/demoAdmin" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="3. Demo Admin cố tình đăng ký môn (Test RBAC)" />
+        <TextView android:id="@+id/resultView" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:padding="16dp" android:text="Kết quả sẽ hiển thị tại đây" android:textSize="18sp" />
+    </LinearLayout>
+</ScrollView>
