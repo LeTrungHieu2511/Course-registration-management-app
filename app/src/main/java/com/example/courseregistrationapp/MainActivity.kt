@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -71,6 +73,15 @@ private fun RegistrationApp() {
     val registered = remember { mutableStateListOf<CourseSection>() }
     var periodOpen by remember { mutableStateOf(true) }
     var choosingRole by remember { mutableStateOf(false) }
+    var showAddSection by remember { mutableStateOf(false) }
+    var newCode by remember { mutableStateOf("") }
+    var newName by remember { mutableStateOf("") }
+    var newCredits by remember { mutableStateOf("3") }
+    var newCapacity by remember { mutableStateOf("50") }
+    var newDayOfWeek by remember { mutableStateOf("2") }
+    var newStartPeriod by remember { mutableStateOf("1") }
+    var newEndPeriod by remember { mutableStateOf("3") }
+    var newRoom by remember { mutableStateOf("H1-302") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableIntStateOf(0) }
@@ -91,14 +102,18 @@ private fun RegistrationApp() {
 
     DisposableEffect(repository) {
         repository.seedIfEmpty()
-        val registration = repository.listen { fresh ->
+        val sectionsRegistration = repository.listen { fresh ->
             sections = fresh
             val registeredIds = registered.map { it.id }.toSet()
             registered.clear()
             registered.addAll(fresh.filter { it.id in registeredIds })
-
         }
-        onDispose { registration.remove() }
+        val registrationsRegistration = repository.listenRegistrations(student.studentId) { ids ->
+            val available = sections.associateBy { it.id }
+            registered.clear()
+            registered.addAll(ids.mapNotNull { available[it] })
+        }
+        onDispose { sectionsRegistration.remove(); registrationsRegistration.remove() }
     }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Blue, background = Canvas, surface = Color.White)) {
@@ -109,8 +124,28 @@ private fun RegistrationApp() {
             }
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                Header(selectedTab, if (currentUser.role == Role.STUDENT) "ĐA" else "AD") { choosingRole = true }
-                if (selectedTab == 0) {
+                Header(selectedTab, if (currentUser.role == Role.STUDENT) "ĐA" else "AD", currentUser.role == Role.ADMIN) { choosingRole = true }
+                if (currentUser.role == Role.ADMIN) {
+                    AdminDashboard(
+                        periodOpen = periodOpen,
+                        onPeriodChange = { requested ->
+                            try {
+                                periodOpen = validator.toggleRegistrationPeriod(currentUser, requested)
+                            } catch (e: SecurityException) {
+                                message = "FORBIDDEN" to (e.message ?: "Không đủ quyền")
+                            }
+                        },
+                        onAddSection = { showAddSection = true }
+                    )
+                }
+                if (currentUser.role == Role.ADMIN) {
+                    AdminSectionsScreen(courses) { section ->
+                        repository.deleteSection(section.id) { error ->
+                            message = if (error == null) "Thành công" to "Đã xóa lớp ${section.sectionCode}."
+                            else "FIRESTORE" to FirestoreCourseRepository.userMessage(error)
+                        }
+                    }
+                } else if (selectedTab == 0) {
                     RegistrationScreen(courses, registered, query, { query = it }, filter, { filter = it }, enrolledCredits) { course ->
                         val result = validator.validateAndRegister(currentUser, student.studentId, periodOpen, course.section, registered.toList())
                         if (!result.isSuccess) {
@@ -123,7 +158,7 @@ private fun RegistrationApp() {
                                 } else {
                                     registered.removeAll { it.id == course.section.id }
                                     course.section.enrolled = (course.section.enrolled - 1).coerceAtLeast(0)
-                                    message = "FIRESTORE" to (error.localizedMessage ?: "Không thể lưu đăng ký lên Firestore")
+                                    message = "Không thể đăng ký" to FirestoreCourseRepository.userMessage(error)
                                 }
                             }
                         }
@@ -148,7 +183,7 @@ private fun RegistrationApp() {
                     else {
                         registered.add(course)
                         course.enrolled += 1
-                        message = "FIRESTORE" to (error.localizedMessage ?: "Không thể lưu thao tác hủy lên Firestore")
+                        message = "Không thể hủy học phần" to FirestoreCourseRepository.userMessage(error)
                     }
                 }
                 pendingCancel = null
@@ -164,16 +199,82 @@ private fun RegistrationApp() {
                 TextButton(onClick = { currentUser = admin; choosingRole = false }) { Text("Quản trị viên: Phòng Đào Tạo (AD001 - Role: ADMIN)") }
             } }, confirmButton = { TextButton(onClick = { choosingRole = false }) { Text("Đóng") } }, containerColor = Color.White)
     }
+    if (showAddSection) {
+        AlertDialog(
+            onDismissRequest = { showAddSection = false },
+            title = { Text("Thêm lớp học phần", color = Ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(newCode, { newCode = it }, label = { Text("Mã môn") }, singleLine = true)
+                    OutlinedTextField(newName, { newName = it }, label = { Text("Tên môn") }, singleLine = true)
+                    OutlinedTextField(newCredits, { newCredits = it.filter(Char::isDigit) }, label = { Text("Số tín chỉ") }, singleLine = true)
+                    OutlinedTextField(newCapacity, { newCapacity = it.filter(Char::isDigit) }, label = { Text("Sĩ số tối đa") }, singleLine = true)
+                    OutlinedTextField(newDayOfWeek, { newDayOfWeek = it.filter(Char::isDigit) }, label = { Text("Thứ trong tuần (2–7)") }, singleLine = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(newStartPeriod, { newStartPeriod = it.filter(Char::isDigit) }, label = { Text("Tiết bắt đầu") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(newEndPeriod, { newEndPeriod = it.filter(Char::isDigit) }, label = { Text("Tiết kết thúc") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(newRoom, { newRoom = it }, label = { Text("Phòng học") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val credits = newCredits.toIntOrNull() ?: 0
+                    val capacity = newCapacity.toIntOrNull() ?: 0
+                    val day = newDayOfWeek.toIntOrNull() ?: 0
+                    val start = newStartPeriod.toIntOrNull() ?: 0
+                    val end = newEndPeriod.toIntOrNull() ?: 0
+                    repository.addSection(newCode, newName, credits, capacity, day, start, end, newRoom) { error ->
+                        message = if (error == null) "Thành công" to "Đã thêm lớp học phần ${newCode.trim().uppercase()} lên Firestore."
+                        else "FIRESTORE" to (error.localizedMessage ?: "Không thể thêm lớp học phần")
+                    }
+                    showAddSection = false
+                }) { Text("Lưu", color = Blue) }
+            },
+            dismissButton = { TextButton(onClick = { showAddSection = false }) { Text("Hủy", color = Muted) } },
+            containerColor = Color.White
+        )
+    }
     message?.let { (code, detail) ->
         AlertDialog(onDismissRequest = { message = null }, title = { Text(if (code == "Thành công") "Đã cập nhật" else "Thao tác thất bại · $code", color = Ink, fontWeight = FontWeight.Bold) }, text = { Text(detail, color = Muted) }, confirmButton = { TextButton(onClick = { message = null }) { Text("Đóng", color = Blue) } }, containerColor = Color.White)
     }
 }
 
 @Composable
-private fun Header(tab: Int, avatar: String, onAvatarClick: () -> Unit) {
+private fun AdminDashboard(periodOpen: Boolean, onPeriodChange: (Boolean) -> Unit, onAddSection: () -> Unit) {
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), shape = RoundedCornerShape(14.dp), color = Color.White, border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text("Bảng điều khiển quản trị", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Mở cổng đăng ký học phần", modifier = Modifier.weight(1f), color = Muted, fontSize = 11.sp)
+                Switch(checked = periodOpen, onCheckedChange = onPeriodChange)
+            }
+            Button(onClick = onAddSection, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
+                Text("+ Thêm lớp học phần mới")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminSectionsScreen(courses: List<Course>, onDelete: (CourseSection) -> Unit) {
+    LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text("Toàn bộ lớp học phần", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ink) }
+        if (courses.isEmpty()) item { EmptyState("Chưa có lớp học phần trên hệ thống") }
+        items(courses, key = { it.section.id }) { course ->
+            CourseCard(course, onAction = { onDelete(course.section) }, action = "Xóa lớp", destructive = true)
+        }
+    }
+}
+
+@Composable
+private fun Header(tab: Int, avatar: String, isAdmin: Boolean, onAvatarClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(if (tab == 0) "Đăng ký học phần" else "Học phần của tôi", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Text(if (isAdmin) "Quản lý đào tạo (Admin)" else if (tab == 0) "Đăng ký học phần" else "Học phần của tôi", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Ink)
             Spacer(Modifier.height(4.dp))
             Text("Học kỳ 1  ·  Năm học 2026–2027", fontSize = 11.sp, color = Muted)
         }
