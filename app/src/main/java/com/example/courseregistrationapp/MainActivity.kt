@@ -66,9 +66,14 @@ private fun RegistrationApp() {
     val repository = remember { FirestoreCourseRepository() }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val student = remember { User("sv-01", "SV001", "Nguyễn Văn A", "sv001@huce.edu.vn", Role.STUDENT) }
+    val students = remember { listOf(
+        User("sv-01", "SV001", "Nguyễn Văn A", "student1@huce.edu.vn", Role.STUDENT),
+        User("sv-02", "SV002", "Trần Thị B", "student2@huce.edu.vn", Role.STUDENT),
+        User("sv-03", "SV003", "Lê Hoàng C", "student3@huce.edu.vn", Role.STUDENT),
+        User("sv-04", "SV004", "Phạm Minh D", "student4@huce.edu.vn", Role.STUDENT)
+    ) }
     val admin = remember { User("ad-01", "AD001", "Phòng Đào Tạo", "daotao@huce.edu.vn", Role.ADMIN) }
-    var currentUser by remember { mutableStateOf(student) }
+    var currentUser by remember { mutableStateOf(students.first()) }
     var sections by remember { mutableStateOf<List<CourseSection>>(emptyList()) }
     val registered = remember { mutableStateListOf<CourseSection>() }
     var periodOpen by remember { mutableStateOf(true) }
@@ -104,16 +109,18 @@ private fun RegistrationApp() {
         repository.seedIfEmpty()
         val sectionsRegistration = repository.listen { fresh ->
             sections = fresh
-            val registeredIds = registered.map { it.id }.toSet()
-            registered.clear()
-            registered.addAll(fresh.filter { it.id in registeredIds })
         }
-        val registrationsRegistration = repository.listenRegistrations(student.studentId) { ids ->
+        onDispose { sectionsRegistration.remove() }
+    }
+    DisposableEffect(repository, currentUser.studentId) {
+        registered.clear()
+        val registrationsRegistration = if (currentUser.role == Role.STUDENT) repository.listenRegistrations(currentUser.studentId) { ids ->
             val available = sections.associateBy { it.id }
             registered.clear()
             registered.addAll(ids.mapNotNull { available[it] })
-        }
-        onDispose { sectionsRegistration.remove(); registrationsRegistration.remove() }
+        } else null
+        if (currentUser.role == Role.ADMIN) registered.clear()
+        onDispose { registrationsRegistration?.remove() }
     }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Blue, background = Canvas, surface = Color.White)) {
@@ -124,7 +131,7 @@ private fun RegistrationApp() {
             }
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                Header(selectedTab, if (currentUser.role == Role.STUDENT) "ĐA" else "AD", currentUser.role == Role.ADMIN) { choosingRole = true }
+                Header(selectedTab, avatarFor(currentUser), currentUser.fullName, currentUser.role == Role.ADMIN) { choosingRole = true }
                 if (currentUser.role == Role.ADMIN) {
                     AdminDashboard(
                         periodOpen = periodOpen,
@@ -147,11 +154,11 @@ private fun RegistrationApp() {
                     }
                 } else if (selectedTab == 0) {
                     RegistrationScreen(courses, registered, query, { query = it }, filter, { filter = it }, enrolledCredits) { course ->
-                        val result = validator.validateAndRegister(currentUser, student.studentId, periodOpen, course.section, registered.toList())
+                        val result = validator.validateAndRegister(currentUser, currentUser.studentId, periodOpen, course.section, registered.toList())
                         if (!result.isSuccess) {
                             message = (result.error?.name ?: "ERROR") to result.message
                         } else {
-                            repository.register(student.studentId, course.section) { error ->
+                            repository.register(currentUser.studentId, course.section) { error ->
                                 if (error == null) {
                                     registered.add(course.section)
                                     message = "Thành công" to result.message
@@ -176,9 +183,9 @@ private fun RegistrationApp() {
             title = { Text("Huỷ học phần?", color = Ink, fontWeight = FontWeight.Bold) },
             text = { Text("Bạn có chắc muốn huỷ ${course.sectionCode} · ${course.courseName} không?", color = Muted) },
             confirmButton = { TextButton(onClick = {
-                val result = validator.cancelRegistration(currentUser, student.studentId, periodOpen, course, registered)
+                val result = validator.cancelRegistration(currentUser, currentUser.studentId, periodOpen, course, registered)
                 if (!result.isSuccess) message = (result.error?.name ?: "ERROR") to result.message
-                else repository.cancel(student.studentId, course) { error ->
+                else repository.cancel(currentUser.studentId, course) { error ->
                     if (error == null) message = "Thành công" to result.message
                     else {
                         registered.add(course)
@@ -195,8 +202,13 @@ private fun RegistrationApp() {
     if (choosingRole) {
         AlertDialog(onDismissRequest = { choosingRole = false }, title = { Text("Chọn tài khoản", color = Ink, fontWeight = FontWeight.Bold) },
             text = { Column {
-                TextButton(onClick = { currentUser = student; choosingRole = false }) { Text("Sinh viên: Nguyễn Văn A (SV001 - Role: STUDENT)") }
-                TextButton(onClick = { currentUser = admin; choosingRole = false }) { Text("Quản trị viên: Phòng Đào Tạo (AD001 - Role: ADMIN)") }
+                students.forEachIndexed { index, user ->
+                    val label = listOf("Sinh viên 1", "Sinh viên 2", "Sinh viên 3", "Sinh viên 4")[index]
+                    TextButton(onClick = { currentUser = user; choosingRole = false }) {
+                        Text("$label: ${user.fullName} (${user.studentId} - STUDENT)")
+                    }
+                }
+                TextButton(onClick = { currentUser = admin; choosingRole = false }) { Text("Quản trị viên: Phòng Đào Tạo (AD001 - ADMIN)") }
             } }, confirmButton = { TextButton(onClick = { choosingRole = false }) { Text("Đóng") } }, containerColor = Color.White)
     }
     if (showAddSection) {
@@ -270,11 +282,19 @@ private fun AdminSectionsScreen(courses: List<Course>, onDelete: (CourseSection)
     }
 }
 
+private fun avatarFor(user: User): String = when (user.studentId) {
+    "SV001" -> "ĐA"
+    "SV002" -> "TB"
+    "SV003" -> "HC"
+    "SV004" -> "MD"
+    else -> "AD"
+}
+
 @Composable
-private fun Header(tab: Int, avatar: String, isAdmin: Boolean, onAvatarClick: () -> Unit) {
+private fun Header(tab: Int, avatar: String, fullName: String, isAdmin: Boolean, onAvatarClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(if (isAdmin) "Quản lý đào tạo (Admin)" else if (tab == 0) "Đăng ký học phần" else "Học phần của tôi", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Text(if (isAdmin) "Quản lý đào tạo (Admin)" else "Xin chào, $fullName", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Ink)
             Spacer(Modifier.height(4.dp))
             Text("Học kỳ 1  ·  Năm học 2026–2027", fontSize = 11.sp, color = Muted)
         }
