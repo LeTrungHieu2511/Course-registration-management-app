@@ -46,6 +46,71 @@ public class RegistrationValidatorTest {
         List<CourseSection> existing = Collections.singletonList(section("B", 30, 1, slot(2, 2, 4)));
         assertError(RegisterError.SCHEDULE_CONFLICT, validate(student, "SV001", true, section("A", 30, 0, slot(2, 4, 5)), existing));
     }
+
+    @Test public void cancelRegistration_DieuKienHopLe_TraVeSuccessVaGiamSiSo() {
+        // Arrange
+        CourseSection target = section("A", 30, 2, slot(2, 1, 2));
+        List<CourseSection> registered = new ArrayList<>();
+        registered.add(target);
+
+        // Act
+        RegisterResult result = validator.cancelRegistration(student, "SV001", true, target, registered);
+
+        // Assert
+        assertTrue(result.isSuccess());
+        assertNull(result.getError());
+        assertEquals("Hủy đăng ký thành công", result.getMessage());
+        assertEquals(1, target.getEnrolled());
+        assertTrue(registered.isEmpty());
+    }
+
+    @Test public void cancelRegistration_DotDangKyDong_TraVePeriodClosed() {
+        // Arrange
+        CourseSection target = section("A", 30, 1, slot(2, 1, 2));
+        List<CourseSection> registered = new ArrayList<>();
+        registered.add(target);
+
+        // Act
+        RegisterResult result = validator.cancelRegistration(student, "SV001", false, target, registered);
+
+        // Assert
+        assertError(RegisterError.PERIOD_CLOSED, result);
+        assertEquals(1, target.getEnrolled());
+        assertEquals(1, registered.size());
+    }
+
+    @Test public void cancelRegistration_HuyHoSinhVienKhac_TraVeForbidden() {
+        // Arrange
+        CourseSection target = section("A", 30, 1, slot(2, 1, 2));
+        List<CourseSection> registered = new ArrayList<>();
+        registered.add(target);
+
+        // Act
+        RegisterResult result = validator.cancelRegistration(student, "SV002", true, target, registered);
+
+        // Assert
+        assertError(RegisterError.FORBIDDEN, result);
+        assertEquals(1, target.getEnrolled());
+        assertEquals(1, registered.size());
+    }
+
+    @Test public void cancelRegistration_ChuaDangKyLopNay_TraVeFalse() {
+        // Arrange
+        CourseSection target = section("A", 30, 1, slot(2, 1, 2));
+        List<CourseSection> registered = new ArrayList<>();
+        registered.add(section("B", 30, 1, slot(3, 1, 2)));
+
+        // Act
+        RegisterResult result = validator.cancelRegistration(student, "SV001", true, target, registered);
+
+        // Assert
+        assertFalse(result.isSuccess());
+        assertNull(result.getError());
+        assertEquals("Sinh viên chưa đăng ký lớp học phần này", result.getMessage());
+        assertEquals(1, target.getEnrolled());
+        assertEquals(1, registered.size());
+    }
+
     private RegisterResult validate(User user, String targetId, boolean open, CourseSection target, List<CourseSection> existing) {
         return validator.validateAndRegister(user, targetId, open, target, existing);
     }

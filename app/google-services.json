@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1051694510797",
+    "project_id": "courseregistrationapp-a95b5",
+    "storage_bucket": "courseregistrationapp-a95b5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1051694510797:android:f32394121612a43725ef84",
+        "android_client_info": {
+          "package_name": "com.example.courseregistrationapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAUmr0Y8dCKxoFfZUxgWML6BI-N-Gn_PjY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
